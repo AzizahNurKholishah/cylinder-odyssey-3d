@@ -54,6 +54,8 @@ jobs:
           # Atur di Settings → Secrets and variables → Actions → Variables
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_GROQ_API_KEY: ${{ secrets.VITE_GROQ_API_KEY }}
+          VITE_GROQ_MODEL: ${{ secrets.VITE_GROQ_MODEL }}
         run: |
           npm ci
           npm run build
