@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { History, Plus, Trash2 } from 'lucide-react'
 
 const KEY = import.meta.env.VITE_GROQ_API_KEY || ''
 const MODEL = import.meta.env.VITE_GROQ_MODEL || 'openai/gpt-oss-120b'
 const API_URL = 'https://api.groq.com/openai/v1/chat/completions'
+const MAX_SESSIONS = 30
 
 const PHASES = {
   Input: { label: 'INPUT', color: '#67E8F9' },
@@ -49,6 +51,37 @@ export function sseDelta(line) {
     return JSON.parse(data)?.choices?.[0]?.delta?.content || null
   } catch {
     return null
+  }
+}
+
+// Judul percakapan diambil dari pertanyaan pertama
+export function makeTitle(text) {
+  const t = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!t) return 'Chat baru'
+  return t.length > 40 ? `${t.slice(0, 40).trimEnd()}…` : t
+}
+
+// Bersihkan data riwayat yang dibaca dari penyimpanan perangkat
+export function cleanSessions(raw) {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter((s) => s && typeof s.id === 'string' && Array.isArray(s.messages))
+    .map((s) => ({
+      id: s.id,
+      title: s.title || 'Chat baru',
+      updatedAt: Number(s.updatedAt) || Date.now(),
+      // balasan yang terputus saat halaman ditutup (kosong) dibuang
+      messages: s.messages.filter((m) => m && (m.role === 'user' || (m.role === 'assistant' && m.content))),
+    }))
+    .slice(0, MAX_SESSIONS)
+}
+
+function makeSession() {
+  return {
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+    title: 'Chat baru',
+    updatedAt: Date.now(),
+    messages: [],
   }
 }
 
@@ -105,6 +138,23 @@ function Markdown({ text }) {
   )
 }
 
+function Avatar({ size = 'size-8' }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return (
+      <span className={`${size} grid shrink-0 place-items-center rounded-full bg-navy text-base`} aria-hidden="true">🦉</span>
+    )
+  }
+  return (
+    <img
+      src={`${import.meta.env.BASE_URL}maskot.png`}
+      alt="Maskot"
+      onError={() => setFailed(true)}
+      className={`${size} shrink-0 rounded-full bg-blue-50 object-contain`}
+    />
+  )
+}
+
 async function streamTutor(history, ctx, onChunk) {
   const res = await fetch(API_URL, {
     method: 'POST',
@@ -144,29 +194,87 @@ async function streamTutor(history, ctx, onChunk) {
   return final
 }
 
-export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle = '' }) {
-  const [msgs, setMsgs] = useState([])
+export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle = '', storageKey = 'cylinder-tanya-v1' }) {
+  const [initial] = useState(() => {
+    try {
+      return cleanSessions(JSON.parse(localStorage.getItem(storageKey)))
+    } catch {
+      return []
+    }
+  })
+  const [sessions, setSessions] = useState(initial)
+  const [activeId, setActiveId] = useState(() => [...initial].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id ?? null)
+  const [showHistory, setShowHistory] = useState(false)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const endRef = useRef(null)
 
+  const sorted = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt)
+  const active = sessions.find((s) => s.id === activeId) || null
+  const msgs = active ? active.messages : []
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(sessions))
+    } catch {
+      /* penyimpanan penuh atau diblokir: chat tetap jalan */
+    }
+  }, [sessions, storageKey])
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
-  }, [msgs, busy])
+  }, [msgs.length, busy])
 
-  const replaceLast = (patch) =>
-    setMsgs((prev) => {
-      const c = [...prev]
-      c[c.length - 1] = { ...c[c.length - 1], ...patch }
-      return c
+  const patchSession = (sid, fn) =>
+    setSessions((prev) => prev.map((s) => (s.id === sid ? { ...fn(s), updatedAt: Date.now() } : s)))
+
+  const setLastAssistant = (sid, patch) =>
+    patchSession(sid, (s) => {
+      const m = [...s.messages]
+      m[m.length - 1] = { ...m[m.length - 1], ...patch }
+      return { ...s, messages: m }
     })
+
+  const newChat = () => {
+    const s = makeSession()
+    setSessions((prev) => [s, ...prev].slice(0, MAX_SESSIONS))
+    setActiveId(s.id)
+    setShowHistory(false)
+    setError('')
+  }
+
+  const selectChat = (id) => {
+    setActiveId(id)
+    setShowHistory(false)
+    setError('')
+  }
+
+  const deleteChat = (id) => {
+    if (!window.confirm('Hapus percakapan ini?')) return
+    setSessions((prev) => prev.filter((s) => s.id !== id))
+    if (id === activeId) setActiveId(null)
+  }
 
   const send = async (text) => {
     const t = (text ?? input).trim()
     if (!t || busy || !KEY) return
-    const history = [...msgs, { role: 'user', content: t }]
-    setMsgs([...history, { role: 'assistant', content: '', phase: null }])
+
+    let sid = activeId
+    const exists = !!active
+    if (!exists) {
+      const s = makeSession()
+      sid = s.id
+      setSessions((prev) => [s, ...prev].slice(0, MAX_SESSIONS))
+      setActiveId(sid)
+    }
+
+    const history = [...(exists ? active.messages : []), { role: 'user', content: t }]
+    patchSession(sid, (s) => ({
+      ...s,
+      title: s.messages.length === 0 ? makeTitle(t) : s.title,
+      messages: [...history, { role: 'assistant', content: '', phase: null }],
+    }))
     setInput('')
     setBusy(true)
     setError('')
@@ -177,11 +285,11 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
         (acc) => {
           const { phase, text: body } = parsePhase(acc)
           const onlyTag = /^\s*TAHAP/i.test(acc) && !acc.includes('\n')
-          replaceLast({ content: onlyTag ? '' : body, phase })
+          setLastAssistant(sid, { content: onlyTag ? '' : body, phase })
         }
       )
     } catch (e) {
-      setMsgs(history)
+      patchSession(sid, (s) => ({ ...s, messages: s.messages.slice(0, -1) }))
       setError(e.message)
     } finally {
       setBusy(false)
@@ -190,13 +298,51 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
 
   return (
     <section className="mt-4 overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200">
-      <header className="flex items-center gap-3 border-b border-slate-200 bg-blue-50/60 px-4 py-3">
-        <span className="grid size-10 place-items-center rounded-full bg-navy text-xl" aria-hidden="true">🦉</span>
-        <div>
+      <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-blue-50/60 px-4 py-3">
+        <Avatar size="size-10" />
+        <div className="min-w-0 flex-1">
           <h2 className="font-black text-navy">Tanya Pembimbing</h2>
-          <p className="text-xs text-slate-600">Membimbing lewat pertanyaan, bukan langsung memberi jawaban</p>
+          <p className="text-xs text-slate-600">Riwayat tersimpan di perangkat ini</p>
+        </div>
+        <div className="flex gap-1">
+          <button
+            onClick={() => setShowHistory((v) => !v)}
+            aria-expanded={showHistory}
+            className="flex min-h-9 items-center gap-1 rounded-lg px-2.5 text-sm font-semibold text-navy hover:bg-white"
+          >
+            <History className="size-4" /> Riwayat
+          </button>
+          <button
+            onClick={newChat}
+            className="flex min-h-9 items-center gap-1 rounded-lg bg-royal px-2.5 text-sm font-semibold text-white"
+          >
+            <Plus className="size-4" /> Chat baru
+          </button>
         </div>
       </header>
+
+      {showHistory && (
+        <ul className="max-h-56 divide-y divide-slate-100 overflow-y-auto border-b border-slate-200 bg-white">
+          {sorted.length === 0 && <li className="p-4 text-sm text-slate-500">Belum ada riwayat.</li>}
+          {sorted.map((s) => (
+            <li key={s.id} className={`flex items-center gap-2 px-4 py-2.5 ${s.id === activeId ? 'bg-blue-50' : ''}`}>
+              <button onClick={() => selectChat(s.id)} className="min-w-0 flex-1 text-left">
+                <span className="block truncate text-sm font-semibold text-navy">{s.title}</span>
+                <span className="block text-xs text-slate-500">
+                  {new Date(s.updatedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })}
+                </span>
+              </button>
+              <button
+                onClick={() => deleteChat(s.id)}
+                aria-label="Hapus percakapan"
+                className="grid size-9 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-700"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className="max-h-[28rem] min-h-40 space-y-3 overflow-y-auto p-4">
         {!KEY && (
@@ -222,7 +368,7 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
             </div>
           ) : (
             <div key={i} className="flex items-start gap-2">
-              <span className="mt-1 grid size-8 shrink-0 place-items-center rounded-full bg-navy text-base" aria-hidden="true">🦉</span>
+              <span className="mt-1"><Avatar /></span>
               <div className="max-w-[85%] rounded-2xl rounded-bl-sm bg-paper px-4 py-2.5 text-[0.95rem] leading-relaxed ring-1 ring-slate-200">
                 {m.phase && PHASES[m.phase] && (
                   <span className="mb-2 inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wider text-navy" style={{ background: PHASES[m.phase].color }}>
@@ -271,4 +417,4 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
       </form>
     </section>
   )
-}
+                             }
