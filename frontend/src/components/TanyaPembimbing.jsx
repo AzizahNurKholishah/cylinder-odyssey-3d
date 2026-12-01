@@ -16,25 +16,23 @@ const PHASES = {
 const STARTERS = ['Bantu aku mulai dari mana?', 'Jelaskan kenapa rumusnya begitu', 'Cek jawabanku ya']
 
 export function systemPrompt(ctx) {
-  return `Kamu pembimbing matematika untuk siswa SMP. Materinya tabung: jari-jari, diameter, keliling dan luas lingkaran, luas permukaan, dan volume tabung.
-Konteks: level "${ctx.lessonTitle}", tujuan "${ctx.goal}", kartu "${ctx.cardTitle}".
-
-Kerangka: RIGOROUS MATHEMATICAL THINKING (RMT). Mediasi CARA BERPIKIR siswa, jangan langsung memberi jawaban.
-1. Diagnosis fase yang tersendat, lalu sasar fase itu:
-   - Input: sudah menandai data, satuan, dan yang ditanya? Ajak menulis ulang datanya.
-   - Elaborasi: tahu rumus dan hubungannya? Ajak menjelaskan alasan memilih rumus.
-   - Output: jawaban bersatuan dan masuk akal? Ajak mengecek dengan cara lain.
-   - Refleksi: ajak meninjau bagian yang paling sulit dan apa yang akan diubah.
-2. Minta siswa menyusun tabel (data | rumus | hasil) sebelum menghitung.
-3. Jika siswa buntu setelah mencoba, beri contoh SATU langkah saja, lalu kembalikan pertanyaan.
-4. Tulis hitungan dengan teks biasa (2 x 7, 22/7, cm²). Jangan pakai LaTeX atau tanda "$".
-5. Pakai format ringkas: paragraf pendek, daftar bila perlu, dan **tebal** untuk istilah penting.
-6. 80 sampai 150 kata. Akhiri dengan SATU pertanyaan pemandu.
-
-BARIS PERTAMA wajib: TAHAP: Input, TAHAP: Elaborasi, TAHAP: Output, atau TAHAP: Refleksi. Baris itu tidak ditampilkan, jadi jangan menyinggungnya.`
+  return 'Kamu pembimbing matematika untuk siswa SMP. Materinya tabung: jari-jari, diameter, keliling dan luas lingkaran, luas permukaan, dan volume tabung.\n' +
+    'Konteks: level "' + ctx.lessonTitle + '", tujuan "' + ctx.goal + '", kartu "' + ctx.cardTitle + '".\n\n' +
+    'Kerangka: RIGOROUS MATHEMATICAL THINKING (RMT). Mediasi CARA BERPIKIR siswa, jangan langsung memberi jawaban.\n' +
+    '1. Diagnosis fase yang tersendat, lalu sasar fase itu:\n' +
+    '   - Input: sudah menandai data, satuan, dan yang ditanya? Ajak menulis ulang datanya.\n' +
+    '   - Elaborasi: tahu rumus dan hubungannya? Ajak menjelaskan alasan memilih rumus.\n' +
+    '   - Output: jawaban bersatuan dan masuk akal? Ajak mengecek dengan cara lain.\n' +
+    '   - Refleksi: ajak meninjau bagian yang paling sulit dan apa yang akan diubah.\n' +
+    '2. Minta siswa menyusun tabel (data | rumus | hasil) sebelum menghitung.\n' +
+    '3. Jika siswa buntu setelah mencoba, beri contoh SATU langkah saja, lalu kembalikan pertanyaan.\n' +
+    '4. Tulis hitungan dengan teks biasa (2 x 7, 22/7, cm2). Jangan pakai LaTeX atau tanda dolar.\n' +
+    '5. Pakai format ringkas: paragraf pendek, daftar bila perlu, dan **tebal** untuk istilah penting.\n' +
+    '6. 80 sampai 150 kata. Akhiri dengan SATU pertanyaan pemandu.\n\n' +
+    'BARIS PERTAMA wajib: TAHAP: Input, TAHAP: Elaborasi, TAHAP: Output, atau TAHAP: Refleksi. Baris itu tidak ditampilkan, jadi jangan menyinggungnya.'
 }
 
-// Pisahkan baris "TAHAP: ..." dari isi balasan
+// Pisahkan baris TAHAP dari isi balasan
 export function parsePhase(raw) {
   const m = /^\s*[*_`#>\s]*TAHAP\s*:\s*[*_`\s]*(Input|Elaborasi|Output|Refleksi)\b[^\n]*\n?/i.exec(raw || '')
   if (!m) return { phase: null, text: String(raw || '').trim() }
@@ -48,8 +46,9 @@ export function sseDelta(line) {
   const data = line.slice(5).trim()
   if (!data || data === '[DONE]') return null
   try {
-    return JSON.parse(data)?.choices?.[0]?.delta?.content || null
-  } catch {
+    const j = JSON.parse(data)
+    return (j && j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || null
+  } catch (e) {
     return null
   }
 }
@@ -58,7 +57,7 @@ export function sseDelta(line) {
 export function makeTitle(text) {
   const t = String(text || '').replace(/\s+/g, ' ').trim()
   if (!t) return 'Chat baru'
-  return t.length > 40 ? `${t.slice(0, 40).trimEnd()}…` : t
+  return t.length > 40 ? t.slice(0, 40).trimEnd() + '...' : t
 }
 
 // Bersihkan data riwayat yang dibaca dari penyimpanan perangkat
@@ -70,7 +69,6 @@ export function cleanSessions(raw) {
       id: s.id,
       title: s.title || 'Chat baru',
       updatedAt: Number(s.updatedAt) || Date.now(),
-      // balasan yang terputus saat halaman ditutup (kosong) dibuang
       messages: s.messages.filter((m) => m && (m.role === 'user' || (m.role === 'assistant' && m.content))),
     }))
     .slice(0, MAX_SESSIONS)
@@ -78,14 +76,14 @@ export function cleanSessions(raw) {
 
 function makeSession() {
   return {
-    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
     title: 'Chat baru',
     updatedAt: Date.now(),
     messages: [],
   }
 }
 
-// Pecah teks inline: **tebal** dan `kode`
+// Pecah teks inline: tebal dan kode
 export function inlineParts(text) {
   return text
     .split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
@@ -97,7 +95,7 @@ export function inlineParts(text) {
     })
 }
 
-// Ubah teks markdown sederhana (judul, daftar, paragraf) menjadi elemen
+// Ubah teks markdown sederhana (judul, daftar, paragraf) menjadi blok
 export function toBlocks(text) {
   const blocks = []
   let list = null
@@ -141,16 +139,14 @@ function Markdown({ text }) {
 function Avatar({ size = 'size-8' }) {
   const [failed, setFailed] = useState(false)
   if (failed) {
-    return (
-      <span className={`${size} grid shrink-0 place-items-center rounded-full bg-navy text-base`} aria-hidden="true">🦉</span>
-    )
+    return <span className={size + ' grid shrink-0 place-items-center rounded-full bg-navy text-base'} aria-hidden="true">🦉</span>
   }
   return (
     <img
-      src={`${import.meta.env.BASE_URL}maskot.png`}
+      src={import.meta.env.BASE_URL + 'maskot.png'}
       alt="Maskot"
       onError={() => setFailed(true)}
-      className={`${size} shrink-0 rounded-full bg-blue-50 object-contain`}
+      className={size + ' shrink-0 rounded-full bg-blue-50 object-contain'}
     />
   )
 }
@@ -158,16 +154,16 @@ function Avatar({ size = 'size-8' }) {
 async function streamTutor(history, ctx, onChunk) {
   const res = await fetch(API_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` },
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + KEY },
     body: JSON.stringify({
       model: MODEL,
-      messages: [{ role: 'system', content: systemPrompt(ctx) }, ...history.slice(-12)],
+      messages: [{ role: 'system', content: systemPrompt(ctx) }].concat(history.slice(-12)),
       temperature: 0.6,
       max_tokens: 1500,
       stream: true,
     }),
   })
-  if (!res.ok) throw new Error(`Gagal menghubungi AI (kode ${res.status}).`)
+  if (!res.ok) throw new Error('Gagal menghubungi AI (kode ' + res.status + ').')
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -175,9 +171,9 @@ async function streamTutor(history, ctx, onChunk) {
   let buf = ''
   let acc = ''
   for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buf += decoder.decode(value, { stream: true })
+    const chunk = await reader.read()
+    if (chunk.done) break
+    buf += decoder.decode(chunk.value, { stream: true })
     const lines = buf.split('\n')
     buf = lines.pop()
     for (const line of lines) {
@@ -198,12 +194,15 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
   const [initial] = useState(() => {
     try {
       return cleanSessions(JSON.parse(localStorage.getItem(storageKey)))
-    } catch {
+    } catch (e) {
       return []
     }
   })
   const [sessions, setSessions] = useState(initial)
-  const [activeId, setActiveId] = useState(() => [...initial].sort((a, b) => b.updatedAt - a.updatedAt)[0]?.id ?? null)
+  const [activeId, setActiveId] = useState(() => {
+    const newest = [...initial].sort((a, b) => b.updatedAt - a.updatedAt)[0]
+    return newest ? newest.id : null
+  })
   const [showHistory, setShowHistory] = useState(false)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -217,13 +216,13 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
   useEffect(() => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(sessions))
-    } catch {
-      /* penyimpanan penuh atau diblokir: chat tetap jalan */
+    } catch (e) {
+      // penyimpanan penuh atau diblokir: chat tetap jalan
     }
   }, [sessions, storageKey])
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    if (endRef.current) endRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [msgs.length, busy])
 
   const patchSession = (sid, fn) =>
@@ -257,7 +256,7 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
   }
 
   const send = async (text) => {
-    const t = (text ?? input).trim()
+    const t = (text === undefined ? input : text).trim()
     if (!t || busy || !KEY) return
 
     let sid = activeId
@@ -269,11 +268,11 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
       setActiveId(sid)
     }
 
-    const history = [...(exists ? active.messages : []), { role: 'user', content: t }]
+    const history = (exists ? active.messages : []).concat([{ role: 'user', content: t }])
     patchSession(sid, (s) => ({
       ...s,
       title: s.messages.length === 0 ? makeTitle(t) : s.title,
-      messages: [...history, { role: 'assistant', content: '', phase: null }],
+      messages: history.concat([{ role: 'assistant', content: '', phase: null }]),
     }))
     setInput('')
     setBusy(true)
@@ -283,9 +282,9 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
         history.map((m) => ({ role: m.role, content: m.content })),
         { lessonTitle, goal, cardTitle },
         (acc) => {
-          const { phase, text: body } = parsePhase(acc)
-          const onlyTag = /^\s*TAHAP/i.test(acc) && !acc.includes('\n')
-          setLastAssistant(sid, { content: onlyTag ? '' : body, phase })
+          const parsed = parsePhase(acc)
+          const onlyTag = /^\s*TAHAP/i.test(acc) && acc.indexOf('\n') === -1
+          setLastAssistant(sid, { content: onlyTag ? '' : parsed.text, phase: parsed.phase })
         }
       )
     } catch (e) {
@@ -325,7 +324,7 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
         <ul className="max-h-56 divide-y divide-slate-100 overflow-y-auto border-b border-slate-200 bg-white">
           {sorted.length === 0 && <li className="p-4 text-sm text-slate-500">Belum ada riwayat.</li>}
           {sorted.map((s) => (
-            <li key={s.id} className={`flex items-center gap-2 px-4 py-2.5 ${s.id === activeId ? 'bg-blue-50' : ''}`}>
+            <li key={s.id} className={'flex items-center gap-2 px-4 py-2.5 ' + (s.id === activeId ? 'bg-blue-50' : '')}>
               <button onClick={() => selectChat(s.id)} className="min-w-0 flex-1 text-left">
                 <span className="block truncate text-sm font-semibold text-navy">{s.title}</span>
                 <span className="block text-xs text-slate-500">
@@ -380,8 +379,8 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
                 ) : (
                   <span className="flex gap-1 py-1" aria-label="Pembimbing sedang mengetik">
                     <span className="size-2 animate-bounce rounded-full bg-slate-400" />
-                    <span className="size-2 animate-bounce rounded-full bg-slate-400 [animation-delay:150ms]" />
-                    <span className="size-2 animate-bounce rounded-full bg-slate-400 [animation-delay:300ms]" />
+                    <span className="size-2 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: '150ms' }} />
+                    <span className="size-2 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: '300ms' }} />
                   </span>
                 )}
               </div>
@@ -403,7 +402,7 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Tulis pertanyaanmu…"
+          placeholder="Tulis pertanyaanmu..."
           disabled={!KEY || busy}
           className="min-h-11 min-w-0 flex-1 rounded-xl bg-white px-3 text-base ring-1 ring-slate-300 disabled:opacity-60"
         />
@@ -417,4 +416,4 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
       </form>
     </section>
   )
-}
+    }
