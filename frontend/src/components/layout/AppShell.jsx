@@ -1,5 +1,5 @@
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Dumbbell, FlaskConical, Gamepad2, House, LogOut, Map, Trophy, User, Users } from 'lucide-react'
+import { Dumbbell, FlaskConical, Gamepad2, House, LogOut, Map, MessageCircle, Trophy, User, Users } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { Logo } from '../Brand.jsx'
 import { Spinner } from '../ui/index.jsx'
@@ -9,6 +9,7 @@ const NAV = [
   { to: '/map', label: 'Peta', icon: Map },
   { to: '/lab', label: 'Lab 3D', icon: FlaskConical },
   { to: '/training', label: 'Latihan', icon: Dumbbell },
+  { to: '/tanya', label: 'Tanya', icon: MessageCircle },
   { to: '/playground', label: 'Game', icon: Gamepad2 },
 ]
 
@@ -64,13 +65,13 @@ export default function AppShell() {
       </main>
 
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white lg:hidden" aria-label="Navigasi bawah">
-        <ul className="mx-auto grid max-w-md grid-cols-5">
+        <ul className="mx-auto grid max-w-md grid-cols-6">
           {NAV.map(({ to, label, icon: Icon }) => (
             <li key={to}>
-              <NavLink to={to} className={({ isActive }) => `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${isActive ? 'text-royal' : 'text-slate-500'}`}>
+              <NavLink to={to} className={({ isActive }) => `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${isActive ? 'text-royal' : 'text-slate-500'}`}>
                 {({ isActive }) => (
                   <>
-                    <span className={`grid h-7 w-12 place-items-center rounded-full ${isActive ? 'bg-blue-100' : ''}`}><Icon className="size-5" /></span>
+                    <span className={`grid h-7 w-10 place-items-center rounded-full ${isActive ? 'bg-blue-100' : ''}`}><Icon className="size-5" /></span>
                     {label}
                   </>
                 )}
