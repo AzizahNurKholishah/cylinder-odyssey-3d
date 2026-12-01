@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 const KEY = import.meta.env.VITE_GROQ_API_KEY || ''
 const MODEL = import.meta.env.VITE_GROQ_MODEL || 'openai/gpt-oss-120b'
+const API_URL = 'https://api.groq.com/openai/v1/chat/completions'
 
 const PHASES = {
   Input: { label: 'INPUT', color: '#67E8F9' },
@@ -12,7 +13,7 @@ const PHASES = {
 
 const STARTERS = ['Bantu aku mulai dari mana?', 'Jelaskan kenapa rumusnya begitu', 'Cek jawabanku ya']
 
-function systemPrompt(ctx) {
+export function systemPrompt(ctx) {
   return `Kamu pembimbing matematika untuk siswa SMP. Materinya tabung: jari-jari, diameter, keliling dan luas lingkaran, luas permukaan, dan volume tabung.
 Konteks: level "${ctx.lessonTitle}", tujuan "${ctx.goal}", kartu "${ctx.cardTitle}".
 
@@ -25,21 +26,87 @@ Kerangka: RIGOROUS MATHEMATICAL THINKING (RMT). Mediasi CARA BERPIKIR siswa, jan
 2. Minta siswa menyusun tabel (data | rumus | hasil) sebelum menghitung.
 3. Jika siswa buntu setelah mencoba, beri contoh SATU langkah saja, lalu kembalikan pertanyaan.
 4. Tulis hitungan dengan teks biasa (2 x 7, 22/7, cm²). Jangan pakai LaTeX atau tanda "$".
-5. 80 sampai 150 kata. Akhiri dengan SATU pertanyaan pemandu.
+5. Pakai format ringkas: paragraf pendek, daftar bila perlu, dan **tebal** untuk istilah penting.
+6. 80 sampai 150 kata. Akhiri dengan SATU pertanyaan pemandu.
 
 BARIS PERTAMA wajib: TAHAP: Input, TAHAP: Elaborasi, TAHAP: Output, atau TAHAP: Refleksi. Baris itu tidak ditampilkan, jadi jangan menyinggungnya.`
 }
 
-function parsePhase(raw) {
+// Pisahkan baris "TAHAP: ..." dari isi balasan
+export function parsePhase(raw) {
   const m = /^\s*[*_`#>\s]*TAHAP\s*:\s*[*_`\s]*(Input|Elaborasi|Output|Refleksi)\b[^\n]*\n?/i.exec(raw || '')
   if (!m) return { phase: null, text: String(raw || '').trim() }
   const key = m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()
   return { phase: key, text: raw.slice(m[0].length).trim() }
 }
 
-async function askTutor(history, ctx) {
-  if (!KEY) throw new Error('Fitur ini belum aktif. Isi VITE_GROQ_API_KEY.')
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+// Ambil potongan teks dari satu baris streaming (format SSE)
+export function sseDelta(line) {
+  if (!line.startsWith('data:')) return null
+  const data = line.slice(5).trim()
+  if (!data || data === '[DONE]') return null
+  try {
+    return JSON.parse(data)?.choices?.[0]?.delta?.content || null
+  } catch {
+    return null
+  }
+}
+
+// Pecah teks inline: **tebal** dan `kode`
+export function inlineParts(text) {
+  return text
+    .split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
+    .filter(Boolean)
+    .map((p, i) => {
+      if (p.startsWith('**')) return <strong key={i}>{p.slice(2, -2)}</strong>
+      if (p.startsWith('`')) return <code key={i} className="rounded bg-slate-100 px-1 text-[0.9em]">{p.slice(1, -1)}</code>
+      return <span key={i}>{p}</span>
+    })
+}
+
+// Ubah teks markdown sederhana (judul, daftar, paragraf) menjadi elemen
+export function toBlocks(text) {
+  const blocks = []
+  let list = null
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trimEnd()
+    const bullet = /^\s*[-*]\s+(.*)$/.exec(line)
+    const num = /^\s*\d+[.)]\s+(.*)$/.exec(line)
+    const head = /^#{1,3}\s+(.*)$/.exec(line)
+    if (bullet || num) {
+      const type = bullet ? 'ul' : 'ol'
+      if (!list || list.type !== type) {
+        list = { type, items: [] }
+        blocks.push(list)
+      }
+      list.items.push(bullet ? bullet[1] : num[1])
+      continue
+    }
+    list = null
+    if (head) blocks.push({ type: 'h', text: head[1] })
+    else if (line.trim() === '') continue
+    else blocks.push({ type: 'p', text: line })
+  }
+  return blocks
+}
+
+function Markdown({ text }) {
+  return (
+    <div className="space-y-2">
+      {toBlocks(text).map((b, i) => {
+        if (b.type === 'h') return <p key={i} className="font-black text-navy">{inlineParts(b.text)}</p>
+        if (b.type === 'ul')
+          return <ul key={i} className="list-disc space-y-1 pl-5">{b.items.map((t, j) => <li key={j}>{inlineParts(t)}</li>)}</ul>
+        if (b.type === 'ol')
+          return <ol key={i} className="list-decimal space-y-1 pl-5">{b.items.map((t, j) => <li key={j}>{inlineParts(t)}</li>)}</ol>
+        return <p key={i}>{inlineParts(b.text)}</p>
+      })}
+    </div>
+  )
+}
+
+async function streamTutor(history, ctx, onChunk) {
+  const res = await fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${KEY}` },
     body: JSON.stringify({
@@ -47,14 +114,34 @@ async function askTutor(history, ctx) {
       messages: [{ role: 'system', content: systemPrompt(ctx) }, ...history.slice(-12)],
       temperature: 0.6,
       max_tokens: 1500,
-      stream: false,
+      stream: true,
     }),
   })
   if (!res.ok) throw new Error(`Gagal menghubungi AI (kode ${res.status}).`)
-  const data = await res.json()
-  const out = (data?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
-  if (!out) throw new Error('Balasan kosong. Coba kirim ulang.')
-  return out
+
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  const clean = (s) => s.replace(/<think>[\s\S]*?<\/think>/gi, '')
+  let buf = ''
+  let acc = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += decoder.decode(value, { stream: true })
+    const lines = buf.split('\n')
+    buf = lines.pop()
+    for (const line of lines) {
+      const d = sseDelta(line.trim())
+      if (d) {
+        acc += d
+        onChunk(clean(acc))
+      }
+    }
+  }
+  const final = clean(acc).trim()
+  if (!final) throw new Error('Balasan kosong. Coba kirim ulang.')
+  onChunk(final)
+  return final
 }
 
 export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle = '' }) {
@@ -62,20 +149,39 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const endRef = useRef(null)
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [msgs, busy])
+
+  const replaceLast = (patch) =>
+    setMsgs((prev) => {
+      const c = [...prev]
+      c[c.length - 1] = { ...c[c.length - 1], ...patch }
+      return c
+    })
 
   const send = async (text) => {
     const t = (text ?? input).trim()
-    if (!t || busy) return
-    const next = [...msgs, { role: 'user', content: t }]
-    setMsgs(next)
+    if (!t || busy || !KEY) return
+    const history = [...msgs, { role: 'user', content: t }]
+    setMsgs([...history, { role: 'assistant', content: '', phase: null }])
     setInput('')
     setBusy(true)
     setError('')
     try {
-      const raw = await askTutor(next.map((m) => ({ role: m.role, content: m.content })), { lessonTitle, goal, cardTitle })
-      const { phase, text: body } = parsePhase(raw)
-      setMsgs((prev) => [...prev, { role: 'assistant', content: body, phase }])
+      await streamTutor(
+        history.map((m) => ({ role: m.role, content: m.content })),
+        { lessonTitle, goal, cardTitle },
+        (acc) => {
+          const { phase, text: body } = parsePhase(acc)
+          const onlyTag = /^\s*TAHAP/i.test(acc) && !acc.includes('\n')
+          replaceLast({ content: onlyTag ? '' : body, phase })
+        }
+      )
     } catch (e) {
+      setMsgs(history)
       setError(e.message)
     } finally {
       setBusy(false)
@@ -83,44 +189,66 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
   }
 
   return (
-    <section className="mt-4 rounded-3xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-5">
-      <h2 className="text-lg font-black text-navy">💬 Tanya Pembimbing</h2>
-      <p className="mt-1 text-sm text-slate-600">Pembimbing membantu lewat pertanyaan, bukan langsung memberi jawaban.</p>
-
-      {!KEY && (
-        <p className="mt-3 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900 ring-1 ring-amber-200">Fitur ini belum aktif. Isi VITE_GROQ_API_KEY.</p>
-      )}
-
-      {msgs.length === 0 && KEY && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {STARTERS.map((s) => (
-            <button key={s} onClick={() => send(s)} className="min-h-9 rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-royal ring-1 ring-blue-200">
-              {s}
-            </button>
-          ))}
+    <section className="mt-4 overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-slate-200">
+      <header className="flex items-center gap-3 border-b border-slate-200 bg-blue-50/60 px-4 py-3">
+        <span className="grid size-10 place-items-center rounded-full bg-navy text-xl" aria-hidden="true">🦉</span>
+        <div>
+          <h2 className="font-black text-navy">Tanya Pembimbing</h2>
+          <p className="text-xs text-slate-600">Membimbing lewat pertanyaan, bukan langsung memberi jawaban</p>
         </div>
-      )}
+      </header>
 
-      {msgs.length > 0 && (
-        <ul className="mt-3 max-h-96 space-y-2 overflow-y-auto">
-          {msgs.map((m, i) => (
-            <li key={i} className={`rounded-xl p-3 text-[0.95rem] leading-relaxed ${m.role === 'user' ? 'ml-8 bg-royal text-white' : 'mr-8 bg-paper ring-1 ring-slate-200'}`}>
-              {m.role === 'assistant' && m.phase && PHASES[m.phase] && (
-                <span className="mb-1 inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wider text-navy" style={{ background: PHASES[m.phase].color }}>
-                  {PHASES[m.phase].label}
-                </span>
-              )}
-              <p className="whitespace-pre-wrap">{m.content}</p>
-            </li>
-          ))}
-          {busy && <li className="mr-8 rounded-xl bg-paper p-3 text-sm text-slate-500 ring-1 ring-slate-200">Pembimbing sedang berpikir…</li>}
-        </ul>
-      )}
+      <div className="max-h-[28rem] min-h-40 space-y-3 overflow-y-auto p-4">
+        {!KEY && (
+          <p className="rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900 ring-1 ring-amber-200">
+            Fitur ini belum aktif. Isi VITE_GROQ_API_KEY di secret GitHub.
+          </p>
+        )}
 
-      {error && <p className="mt-3 rounded-lg bg-red-50 p-2.5 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
+        {msgs.length === 0 && KEY && (
+          <div className="flex flex-wrap gap-2">
+            {STARTERS.map((s) => (
+              <button key={s} onClick={() => send(s)} className="min-h-9 rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-royal ring-1 ring-blue-200">
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {msgs.map((m, i) =>
+          m.role === 'user' ? (
+            <div key={i} className="flex justify-end">
+              <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-royal px-4 py-2.5 text-[0.95rem] text-white">{m.content}</div>
+            </div>
+          ) : (
+            <div key={i} className="flex items-start gap-2">
+              <span className="mt-1 grid size-8 shrink-0 place-items-center rounded-full bg-navy text-base" aria-hidden="true">🦉</span>
+              <div className="max-w-[85%] rounded-2xl rounded-bl-sm bg-paper px-4 py-2.5 text-[0.95rem] leading-relaxed ring-1 ring-slate-200">
+                {m.phase && PHASES[m.phase] && (
+                  <span className="mb-2 inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wider text-navy" style={{ background: PHASES[m.phase].color }}>
+                    {PHASES[m.phase].label}
+                  </span>
+                )}
+                {m.content ? (
+                  <Markdown text={m.content} />
+                ) : (
+                  <span className="flex gap-1 py-1" aria-label="Pembimbing sedang mengetik">
+                    <span className="size-2 animate-bounce rounded-full bg-slate-400" />
+                    <span className="size-2 animate-bounce rounded-full bg-slate-400 [animation-delay:150ms]" />
+                    <span className="size-2 animate-bounce rounded-full bg-slate-400 [animation-delay:300ms]" />
+                  </span>
+                )}
+              </div>
+            </div>
+          )
+        )}
+
+        {error && <p className="rounded-lg bg-red-50 p-2.5 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
+        <div ref={endRef} />
+      </div>
 
       <form
-        className="mt-3 flex gap-2"
+        className="flex gap-2 border-t border-slate-200 p-3"
         onSubmit={(e) => {
           e.preventDefault()
           send()
@@ -131,9 +259,13 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
           onChange={(e) => setInput(e.target.value)}
           placeholder="Tulis pertanyaanmu…"
           disabled={!KEY || busy}
-          className="min-h-11 flex-1 rounded-xl bg-white px-3 text-base ring-1 ring-slate-300 disabled:opacity-60"
+          className="min-h-11 min-w-0 flex-1 rounded-xl bg-white px-3 text-base ring-1 ring-slate-300 disabled:opacity-60"
         />
-        <button type="submit" disabled={!KEY || busy || !input.trim()} className="min-h-11 rounded-xl bg-royal px-4 font-bold text-white disabled:opacity-50">
+        <button
+          type="submit"
+          disabled={!KEY || busy || !input.trim()}
+          className="min-h-11 shrink-0 rounded-xl bg-royal px-4 font-bold text-white disabled:opacity-50"
+        >
           Kirim
         </button>
       </form>
