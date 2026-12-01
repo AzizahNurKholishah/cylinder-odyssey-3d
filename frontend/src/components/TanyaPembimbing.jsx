@@ -73,8 +73,8 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
     setError('')
     try {
       const raw = await askTutor(next.map((m) => ({ role: m.role, content: m.content })), { lessonTitle, goal, cardTitle })
-      const { phase, text } = parsePhase(raw)
-      setMsgs((prev) => [...prev, { role: 'assistant', content: text, phase }])
+      const { phase, text: body } = parsePhase(raw)
+      setMsgs((prev) => [...prev, { role: 'assistant', content: body, phase }])
     } catch (e) {
       setError(e.message)
     } finally {
@@ -87,12 +87,16 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
       <h2 className="text-lg font-black text-navy">💬 Tanya Pembimbing</h2>
       <p className="mt-1 text-sm text-slate-600">Pembimbing membantu lewat pertanyaan, bukan langsung memberi jawaban.</p>
 
-      {!KEY && <p className="mt-3 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900 ring-1 ring-amber-200">Fitur ini belum aktif. Isi VITE_GROQ_API_KEY.</p>}
+      {!KEY && (
+        <p className="mt-3 rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900 ring-1 ring-amber-200">Fitur ini belum aktif. Isi VITE_GROQ_API_KEY.</p>
+      )}
 
       {msgs.length === 0 && KEY && (
         <div className="mt-3 flex flex-wrap gap-2">
           {STARTERS.map((s) => (
-            <button key={s} onClick={() => send(s)} className="min-h-9 rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-royal ring-1 ring-blue-200">{s}</button>
+            <button key={s} onClick={() => send(s)} className="min-h-9 rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-royal ring-1 ring-blue-200">
+              {s}
+            </button>
           ))}
         </div>
       )}
@@ -101,7 +105,7 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
         <ul className="mt-3 max-h-96 space-y-2 overflow-y-auto">
           {msgs.map((m, i) => (
             <li key={i} className={`rounded-xl p-3 text-[0.95rem] leading-relaxed ${m.role === 'user' ? 'ml-8 bg-royal text-white' : 'mr-8 bg-paper ring-1 ring-slate-200'}`}>
-              {m.role === 'assistant' && m.phase && (
+              {m.role === 'assistant' && m.phase && PHASES[m.phase] && (
                 <span className="mb-1 inline-block rounded-md px-2 py-0.5 text-[11px] font-bold tracking-wider text-navy" style={{ background: PHASES[m.phase].color }}>
                   {PHASES[m.phase].label}
                 </span>
@@ -115,8 +119,24 @@ export default function TanyaPembimbing({ lessonTitle = '', goal = '', cardTitle
 
       {error && <p className="mt-3 rounded-lg bg-red-50 p-2.5 text-sm text-red-800 ring-1 ring-red-200">{error}</p>}
 
-      <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); send() }}>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send()
+        }}
+      >
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Tulis pertanya
+          placeholder="Tulis pertanyaanmu…"
+          disabled={!KEY || busy}
+          className="min-h-11 flex-1 rounded-xl bg-white px-3 text-base ring-1 ring-slate-300 disabled:opacity-60"
+        />
+        <button type="submit" disabled={!KEY || busy || !input.trim()} className="min-h-11 rounded-xl bg-royal px-4 font-bold text-white disabled:opacity-50">
+          Kirim
+        </button>
+      </form>
+    </section>
+  )
+}
