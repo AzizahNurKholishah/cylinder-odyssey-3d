@@ -5,6 +5,7 @@ import { Companion } from '../components/Brand.jsx'
 import { LessonVisual } from '../components/lesson/Visuals.jsx'
 import { Button, ErrorBox, Feedback, Spinner } from '../components/ui/index.jsx'
 import { LESSON_CONTENT } from '../content/lessons.js'
+import TanyaPembimbing from '../components/TanyaPembimbing.jsx'
 import { useReward } from '../context/RewardContext.jsx'
 import { API } from '../lib/api.js'
 import { useApi } from '../lib/useApi.js'
@@ -172,6 +173,8 @@ export default function Lesson() {
           </div>
         )}
       </article>
+
+      <TanyaPembimbing lessonTitle={content.title} goal={content.goal} cardTitle={isSummary ? 'Rangkuman poin kunci' : s.title} />
 
       <nav className="sticky bottom-20 z-20 mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-slate-200 backdrop-blur lg:bottom-4" aria-label="Navigasi kartu">
         <Button variant="secondary" icon={ChevronLeft} onClick={() => setStep(Math.max(0, current - 1))} disabled={current === 0}>Sebelumnya</Button>
