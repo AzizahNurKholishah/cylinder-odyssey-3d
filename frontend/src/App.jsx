@@ -17,6 +17,7 @@ const FinalChallenge = lazy(() => import('./pages/FinalChallenge.jsx'))
 const Profile = lazy(() => import('./pages/Profile.jsx'))
 const Admin = lazy(() => import('./pages/Admin.jsx'))
 const NotFound = lazy(() => import('./pages/NotFound.jsx'))
+const Tanya = lazy(() => import('./pages/Tanya.jsx'))
 
 function ScrollToTop() {
   const { pathname } = useLocation()
@@ -44,6 +45,7 @@ export default function App() {
               <Route path="/playground/:slug" element={<GamePage />} />
               <Route path="/final" element={<FinalChallenge />} />
               <Route path="/profile" element={<Profile />} />
+              <Route path="/tanya" element={<Tanya />} />
               <Route element={<ProtectedRoute teacher />}>
                 <Route path="/admin" element={<Admin />} />
               </Route>
