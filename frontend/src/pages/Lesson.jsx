@@ -164,23 +164,3 @@ export default function Lesson() {
                     <ul className="mt-1 list-inside list-disc text-slate-600">{pending.map((p) => <li key={p}>{p}</li>)}</ul>
                   </div>
                 ) : null}
-                <ErrorBox message={finishError} />
-                <Button variant="success" icon={Flag} onClick={finish} loading={finishing} disabled={pending.length > 0 && !lesson.is_completed} className="w-full">
-                  {lesson.is_completed ? 'Selesai Mengulang' : 'Selesaikan Misi (+50 XP)'}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-      </article>
-
-      <TanyaPembimbing lessonTitle={content.title} goal={content.goal} cardTitle={isSummary ? 'Rangkuman poin kunci' : s.title} />
-
-      <nav className="sticky bottom-20 z-20 mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-white/95 p-2 shadow-lg ring-1 ring-slate-200 backdrop-blur lg:bottom-4" aria-label="Navigasi kartu">
-        <Button variant="secondary" icon={ChevronLeft} onClick={() => setStep(Math.max(0, current - 1))} disabled={current === 0}>Sebelumnya</Button>
-        <Button variant="secondary" icon={RotateCcw} onClick={() => setResetKey((k) => k + 1)}>Ulangi</Button>
-        <Button onClick={() => setStep(Math.min(total - 1, current + 1))} disabled={current === total - 1}>Lanjut <ChevronRight className="size-5" /></Button>
-      </nav>
-    </div>
-  )
-}
